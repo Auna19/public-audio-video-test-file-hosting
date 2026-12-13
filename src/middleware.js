@@ -21,13 +21,29 @@ function uint8ArrayToBase64Url(bytes) {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+async function getEdgeAuthSecret() {
+  const secret = process.env.ADMIN_SECRET?.trim();
+  if (secret) return secret;
+
+  const adminPass = process.env.ADMIN_PASSWORD?.trim();
+  if (adminPass) {
+    const adminUser = process.env.ADMIN_USERNAME?.trim() || 'admin';
+    const data = new TextEncoder().encode(`admin_session_key:${adminUser}:${adminPass}`);
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return '';
+  }
+  return 'dev_only_local_session_secret_do_not_use_in_prod';
+}
+
 async function verifySessionEdge(token) {
   if (!token || !token.includes('.')) return false;
-  const secret =
-    process.env.ADMIN_SECRET?.trim() ||
-    (process.env.NODE_ENV === 'production'
-      ? ''
-      : 'dev_only_local_session_secret_do_not_use_in_prod');
+  const secret = await getEdgeAuthSecret();
 
   if (!secret) return false;
 

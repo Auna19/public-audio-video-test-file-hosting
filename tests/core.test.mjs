@@ -62,6 +62,18 @@ test('auth: signs, verifies, and rejects tampered tokens', () => {
   const tampered = token.slice(0, -1) + (token.endsWith('a') ? 'b' : 'a');
   assert.equal(verifyToken(tampered), null);
   assert.equal(verifyToken('invalid_token'), null);
+
+  // Also works in production when ADMIN_SECRET is omitted by deriving from ADMIN_PASSWORD
+  const prevSecret = process.env.ADMIN_SECRET;
+  const prevEnv = process.env.NODE_ENV;
+  delete process.env.ADMIN_SECRET;
+  process.env.NODE_ENV = 'production';
+  process.env.ADMIN_USERNAME = 'admin';
+  process.env.ADMIN_PASSWORD = 'prod-password-only';
+  const derivedToken = signToken('admin');
+  assert.equal(verifyToken(derivedToken)?.username, 'admin');
+  process.env.ADMIN_SECRET = prevSecret;
+  process.env.NODE_ENV = prevEnv;
 });
 
 test('auth: validates credentials and enforces login rate limit', () => {

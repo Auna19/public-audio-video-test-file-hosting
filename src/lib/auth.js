@@ -5,8 +5,20 @@ const SESSION_COOKIE_NAME = 'auth_session_token';
 function getAuthSecret() {
   const secret = process.env.ADMIN_SECRET?.trim();
   if (secret) return secret;
+
+  // If ADMIN_SECRET is not explicitly set, derive a deterministic secret from ADMIN_PASSWORD
+  // so deployments with ADMIN_USERNAME + ADMIN_PASSWORD work securely without a hardcoded key.
+  const adminPass = process.env.ADMIN_PASSWORD?.trim();
+  if (adminPass) {
+    const adminUser = process.env.ADMIN_USERNAME?.trim() || 'admin';
+    return crypto
+      .createHash('sha256')
+      .update(`admin_session_key:${adminUser}:${adminPass}`)
+      .digest('hex');
+  }
+
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('ADMIN_SECRET environment variable must be configured in production.');
+    throw new Error('ADMIN_SECRET or ADMIN_PASSWORD environment variable must be configured in production.');
   }
   return 'dev_only_local_session_secret_do_not_use_in_prod';
 }
