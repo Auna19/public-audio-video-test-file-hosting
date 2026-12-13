@@ -15,7 +15,8 @@ INSERT INTO public.languages (code, name, native_name, badge_color) VALUES
   ('ig', 'Igbo', 'Asụsụ Igbo', 'bg-amber-100 text-amber-800 border-amber-300'),
   ('yo', 'Yoruba', 'Èdè Yorùbá', 'bg-indigo-100 text-indigo-800 border-indigo-300'),
   ('pcm', 'Nigerian Pidgin', 'Naijá / Brokin', 'bg-purple-100 text-purple-800 border-purple-300'),
-  ('en', 'English', 'English (West African)', 'bg-blue-100 text-blue-800 border-blue-300')
+  ('en', 'English', 'English (West African)', 'bg-blue-100 text-blue-800 border-blue-300'),
+  ('other', 'Other', 'Custom Language', 'bg-zinc-100 text-zinc-800 border-zinc-300')
 ON CONFLICT (code) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS public.media_files (

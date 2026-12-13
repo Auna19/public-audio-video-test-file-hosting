@@ -123,7 +123,7 @@ export function validateMediaFile(
   fileName,
   fileSize,
   buffer = null,
-  maxSizeBytes = DEFAULT_MAX_FILE_SIZE_BYTES
+  maxSizeBytes = Number(process.env.MAX_FILE_SIZE_BYTES) || DEFAULT_MAX_FILE_SIZE_BYTES
 ) {
   if (!fileName || typeof fileName !== 'string' || fileName.trim().length === 0) {
     return { valid: false, error: 'A valid file name is required.' };
@@ -160,9 +160,14 @@ export function validateMediaFile(
   if (buffer && buffer.length > 0) {
     const detected = detectFileSignature(buffer);
     if (detected.type && detected.type !== mediaType) {
-      // Allow general text files (e.g. .txt, .csv) that don't have binary signatures
-      if (!isDocument || detected.type !== 'video') {
-        // Only error if major mismatch (e.g. video renamed as audio or document)
+      // Shared container formats: .weba uses WebM/Matroska container, .m4a uses ISO BMFF (mp4/ftyp)
+      const isCompatibleContainer =
+        (ext === '.weba' && (detected.ext === '.webm' || detected.ext === '.mkv')) ||
+        (ext === '.m4a' && detected.ext === '.mp4') ||
+        (ext === '.webm' && detected.ext === '.mkv');
+
+      if (!isCompatibleContainer && (!isDocument || detected.type !== 'video')) {
+        // Only error if major mismatch (e.g. video renamed as audio or audio renamed as video)
         if ((isAudio && detected.type === 'video') || (isVideo && detected.type === 'audio')) {
           return {
             valid: false,
@@ -186,8 +191,9 @@ export function validateMediaFile(
  */
 export function sanitizeFilename(originalName) {
   const baseName = path.basename(originalName);
-  const ext = path.extname(baseName).toLowerCase();
-  const nameWithoutExt = path.basename(baseName, ext);
+  const rawExt = path.extname(baseName);
+  const ext = rawExt.toLowerCase();
+  const nameWithoutExt = path.basename(baseName, rawExt);
 
   const cleanName = nameWithoutExt
     .toLowerCase()

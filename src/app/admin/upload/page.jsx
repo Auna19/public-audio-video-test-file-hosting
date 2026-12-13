@@ -31,6 +31,7 @@ export default function AdminUploadPage() {
   const [items, setItems] = useState([]);
   const [isDragging, setIsDragging] = useState(false);
   const [defaultLanguage, setDefaultLanguage] = useState('ha');
+  const [languages, setLanguages] = useState(SUPPORTED_LANGUAGES);
   const [isBulkUploading, setIsBulkUploading] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [notification, setNotification] = useState({ isOpen: false });
@@ -61,6 +62,14 @@ export default function AdminUploadPage() {
     fetch('/api/auth/me').then((res) => {
       if (!res.ok) router.push('/login');
     });
+    fetch('/api/languages')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.languages) && data.languages.length > 0) {
+          setLanguages(data.languages);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const handleFilesAdded = (files) => {
@@ -133,25 +142,74 @@ export default function AdminUploadPage() {
   };
 
   const uploadSingleItem = async (item) => {
-    updateItem(item.id, { status: 'uploading', progress: 30, error: undefined });
-
-    const formData = new FormData();
-    formData.append('file', item.file);
-    formData.append('title', item.title);
-    formData.append('language', item.language);
-    if (item.language === 'other') {
-      formData.append('customLanguage', item.customLanguage || 'Other');
-    }
-    formData.append('description', item.description);
-    formData.append('tags', item.tags);
+    updateItem(item.id, { status: 'uploading', progress: 20, error: undefined });
 
     try {
-      updateItem(item.id, { status: 'processing', progress: 75 });
+      const DIRECT_UPLOAD_THRESHOLD = 4 * 1024 * 1024; // 4 MB (Vercel serverless ceiling is 4.5 MB)
+      let res;
 
-      const res = await fetch('/api/media', {
-        method: 'POST',
-        body: formData,
-      });
+      if (item.file.size > DIRECT_UPLOAD_THRESHOLD) {
+        const prepRes = await fetch('/api/media/upload-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: item.file.name,
+            fileSize: item.file.size,
+            language: item.language,
+          }),
+        });
+        const prepData = await prepRes.json();
+
+        if (prepRes.ok && prepData.directUploadSupported && prepData.signedUrl) {
+          updateItem(item.id, { status: 'uploading', progress: 50 });
+          const putRes = await fetch(prepData.signedUrl, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': prepData.mimeType || item.file.type || 'application/octet-stream',
+              'x-upsert': 'true',
+            },
+            body: item.file,
+          });
+
+          if (!putRes.ok) {
+            throw new Error(`Direct cloud upload failed (HTTP ${putRes.status})`);
+          }
+
+          updateItem(item.id, { status: 'processing', progress: 85 });
+          res = await fetch('/api/media', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              storagePath: prepData.storagePath,
+              originalFileName: item.file.name,
+              fileSize: item.file.size,
+              title: item.title,
+              language: item.language,
+              customLanguage: item.language === 'other' ? item.customLanguage || 'Other' : '',
+              description: item.description,
+              tags: item.tags,
+            }),
+          });
+        }
+      }
+
+      if (!res) {
+        const formData = new FormData();
+        formData.append('file', item.file);
+        formData.append('title', item.title);
+        formData.append('language', item.language);
+        if (item.language === 'other') {
+          formData.append('customLanguage', item.customLanguage || 'Other');
+        }
+        formData.append('description', item.description);
+        formData.append('tags', item.tags);
+
+        updateItem(item.id, { status: 'processing', progress: 75 });
+        res = await fetch('/api/media', {
+          method: 'POST',
+          body: formData,
+        });
+      }
 
       const data = await res.json();
       if (!res.ok) {
@@ -429,7 +487,7 @@ export default function AdminUploadPage() {
                   onChange={(e) => setDirectLanguage(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                 >
-                  {SUPPORTED_LANGUAGES.map((lang) => (
+                  {languages.map((lang) => (
                     <option key={lang.code} value={lang.code}>
                       {lang.name}
                     </option>
@@ -608,7 +666,7 @@ export default function AdminUploadPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              {SUPPORTED_LANGUAGES.map((lang) => (
+              {languages.map((lang) => (
                 <button
                   key={lang.code}
                   type="button"
@@ -801,7 +859,7 @@ export default function AdminUploadPage() {
                         onChange={(e) => updateItem(item.id, { language: e.target.value })}
                         className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       >
-                        {SUPPORTED_LANGUAGES.map((l) => (
+                        {languages.map((l) => (
                           <option key={l.code} value={l.code}>
                             {l.name}
                           </option>

@@ -1,10 +1,65 @@
 import crypto from 'crypto';
-import { cookies } from 'next/headers';
 
 const SESSION_COOKIE_NAME = 'auth_session_token';
-const AUTH_SECRET = process.env.ADMIN_SECRET || 'platform_admin_session_hmac_secret_key_987654321';
+
+function getAuthSecret() {
+  const secret = process.env.ADMIN_SECRET?.trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('ADMIN_SECRET environment variable must be configured in production.');
+  }
+  return 'dev_only_local_session_secret_do_not_use_in_prod';
+}
+
+// Lightweight in-memory sliding-window rate limiter for login attempts
+const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const MAX_LOGIN_ATTEMPTS = 10;
+const loginAttempts = new Map();
+
+export function checkLoginRateLimit(ip) {
+  const key = String(ip || 'unknown');
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+
+  if (!entry || now - entry.windowStart > LOGIN_WINDOW_MS) {
+    return { allowed: true, remaining: MAX_LOGIN_ATTEMPTS };
+  }
+
+  if (entry.count >= MAX_LOGIN_ATTEMPTS) {
+    const retryAfterSec = Math.ceil((LOGIN_WINDOW_MS - (now - entry.windowStart)) / 1000);
+    return { allowed: false, remaining: 0, retryAfterSec };
+  }
+
+  return { allowed: true, remaining: MAX_LOGIN_ATTEMPTS - entry.count };
+}
+
+export function recordFailedLogin(ip) {
+  const key = String(ip || 'unknown');
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+
+  if (!entry || now - entry.windowStart > LOGIN_WINDOW_MS) {
+    loginAttempts.set(key, { count: 1, windowStart: now });
+  } else {
+    entry.count += 1;
+  }
+
+  // Prevent unbounded memory growth
+  if (loginAttempts.size > 2000) {
+    for (const [k, v] of loginAttempts.entries()) {
+      if (now - v.windowStart > LOGIN_WINDOW_MS) {
+        loginAttempts.delete(k);
+      }
+    }
+  }
+}
+
+export function clearLoginAttempts(ip) {
+  loginAttempts.delete(String(ip || 'unknown'));
+}
 
 export function signToken(username) {
+  const secret = getAuthSecret();
   const payload = JSON.stringify({
     user: username,
     role: 'admin',
@@ -12,7 +67,7 @@ export function signToken(username) {
   });
   const encodedPayload = Buffer.from(payload).toString('base64url');
   const signature = crypto
-    .createHmac('sha256', AUTH_SECRET)
+    .createHmac('sha256', secret)
     .update(encodedPayload)
     .digest('base64url');
 
@@ -20,15 +75,29 @@ export function signToken(username) {
 }
 
 export function verifyToken(token) {
-  if (!token || !token.includes('.')) return null;
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
 
-  const [encodedPayload, signature] = token.split('.');
+  let secret;
+  try {
+    secret = getAuthSecret();
+  } catch {
+    return null;
+  }
+
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encodedPayload, signature] = parts;
+
   const expectedSig = crypto
-    .createHmac('sha256', AUTH_SECRET)
+    .createHmac('sha256', secret)
     .update(encodedPayload)
     .digest('base64url');
 
-  if (signature !== expectedSig) return null;
+  const sigBuf = Buffer.from(signature);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
 
   try {
     const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
@@ -68,6 +137,7 @@ export function validateCredentials(user, pass) {
 }
 
 export async function getAuthenticatedAdmin() {
+  const { cookies } = await import('next/headers');
   const cookieStore = cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;

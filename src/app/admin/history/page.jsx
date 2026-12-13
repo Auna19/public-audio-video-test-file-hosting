@@ -13,12 +13,14 @@ import {
   Filter,
 } from 'lucide-react';
 import ToastContainer from '@/components/Toast.jsx';
+import ConfirmModal from '@/components/ConfirmModal.jsx';
 
 export default function UploadHistoryPage() {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterAction, setFilterAction] = useState('ALL');
   const [clearing, setClearing] = useState(false);
+  const [showClearModal, setShowClearModal] = useState(false);
   const [toasts, setToasts] = useState([]);
 
   const addToast = (message, type = 'success') => {
@@ -53,11 +55,12 @@ export default function UploadHistoryPage() {
     loadHistory();
   }, []);
 
-  const handleClearHistory = async () => {
-    if (!window.confirm('Are you sure you want to clear all audit history records? This cannot be undone.')) {
-      return;
-    }
+  const handleClearHistory = () => {
+    setShowClearModal(true);
+  };
 
+  const confirmClearHistory = async () => {
+    setShowClearModal(false);
     setClearing(true);
     try {
       const res = await fetch('/api/history', { method: 'DELETE' });
@@ -330,6 +333,17 @@ export default function UploadHistoryPage() {
       </div>
 
       <ToastContainer toasts={toasts} onDismiss={removeToast} />
+
+      <ConfirmModal
+        isOpen={showClearModal}
+        title="Clear Audit History?"
+        message="Are you sure you want to permanently clear all audit history records? This action cannot be undone."
+        confirmLabel="Yes, Clear History"
+        cancelLabel="Cancel"
+        isDestructive={true}
+        onConfirm={confirmClearHistory}
+        onCancel={() => setShowClearModal(false)}
+      />
     </div>
   );
 }

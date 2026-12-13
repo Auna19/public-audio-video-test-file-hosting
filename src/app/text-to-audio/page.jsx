@@ -68,6 +68,7 @@ export default function TextToAudioStudioPage() {
   const [loadingLibrary, setLoadingLibrary] = useState(true);
   const [filterLang, setFilterLang] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
 
   // Notifications & toasts
   const [toasts, setToasts] = useState([]);
@@ -109,14 +110,14 @@ export default function TextToAudioStudioPage() {
   }, []);
 
   // Load public text/document files from API
-  const loadTextLibrary = async () => {
+  const loadTextLibrary = async (query = debouncedSearchQuery) => {
     try {
       setLoadingLibrary(true);
       const params = new URLSearchParams({
         scope: 'public',
         mediaType: 'text',
         language: filterLang,
-        search: searchQuery,
+        search: query,
       });
       const res = await fetch(`/api/media?${params.toString()}`);
       if (res.ok) {
@@ -131,15 +132,15 @@ export default function TextToAudioStudioPage() {
   };
 
   useEffect(() => {
-    loadTextLibrary();
-  }, [filterLang]);
-
-  useEffect(() => {
     const timer = setTimeout(() => {
-      loadTextLibrary();
+      setDebouncedSearchQuery(searchQuery);
     }, 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
+
+  useEffect(() => {
+    loadTextLibrary(debouncedSearchQuery);
+  }, [filterLang, debouncedSearchQuery]);
 
   const handleSelectSample = (langCode) => {
     setActiveLang(langCode);
@@ -622,27 +623,11 @@ export default function TextToAudioStudioPage() {
                       publicUrl={file.public_url}
                       title={file.title}
                       language={file.language}
-                      onCopyText={(text) => {
-                        addToast('Text copied to clipboard!', 'success');
-                        setNotification({
-                          isOpen: true,
-                          type: 'copy',
-                          title: 'Text Copied to Clipboard! 📋',
-                          message: `Extracted text from "${file.title}" copied to clipboard.`,
-                          copyUrl: text,
-                          autoCloseMs: 3500,
-                        });
+                      onCopyText={() => {
+                        addToast(`Extracted text from "${file.title}" copied to clipboard!`, 'success');
                       }}
-                      onCopyLink={(url) => {
-                        addToast('Direct URL copied to clipboard!', 'success');
-                        setNotification({
-                          isOpen: true,
-                          type: 'copy',
-                          title: 'Direct Link Copied! 📋',
-                          message: `The direct URL for "${file.title}" has been copied.`,
-                          copyUrl: url,
-                          autoCloseMs: 3500,
-                        });
+                      onCopyLink={() => {
+                        addToast(`Direct URL for "${file.title}" copied to clipboard!`, 'success');
                       }}
                     />
 

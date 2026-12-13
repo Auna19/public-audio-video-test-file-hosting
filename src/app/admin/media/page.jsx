@@ -36,7 +36,19 @@ export default function AllMediaPage() {
   const [selectedExt, setSelectedExt] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
   const [viewMode, setViewMode] = useState('table');
+  const [languages, setLanguages] = useState(SUPPORTED_LANGUAGES);
   const [toasts, setToasts] = useState([]);
+
+  useEffect(() => {
+    fetch('/api/languages')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.languages) && data.languages.length > 0) {
+          setLanguages(data.languages);
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [notification, setNotification] = useState({ isOpen: false });
 
   // Modals state
@@ -319,7 +331,7 @@ export default function AllMediaPage() {
             >
               All
             </button>
-            {SUPPORTED_LANGUAGES.map((lang) => (
+            {languages.map((lang) => (
               <button
                 key={lang.code}
                 type="button"

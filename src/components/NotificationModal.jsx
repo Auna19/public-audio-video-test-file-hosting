@@ -32,12 +32,22 @@ export default function NotificationModal({
       return;
     }
 
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    let timer = null;
     if (autoCloseMs && typeof autoCloseMs === 'number') {
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         onClose?.();
       }, autoCloseMs);
-      return () => clearTimeout(timer);
     }
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (timer) clearTimeout(timer);
+    };
   }, [isOpen, autoCloseMs, onClose]);
 
   if (!isOpen) return null;
@@ -91,7 +101,12 @@ export default function NotificationModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
       <div
         className="relative w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 p-6 sm:p-7 shadow-2xl border border-slate-200/90 dark:border-slate-800 animate-in zoom-in-95 duration-150"
         role="dialog"

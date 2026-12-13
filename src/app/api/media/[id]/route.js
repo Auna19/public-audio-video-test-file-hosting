@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { mediaRepo, auditRepo } from '@/lib/db.js';
+import { mediaRepo, auditRepo, languageRepo } from '@/lib/db.js';
 import { storageEngine, getPublicBaseUrl } from '@/lib/storage.js';
 import { getAuthenticatedAdmin } from '@/lib/auth.js';
 import { SUPPORTED_LANGUAGES } from '@/lib/constants.js';
@@ -63,8 +63,11 @@ export async function PATCH(req, { params }) {
       if (body.language_code === 'other') {
         updates.language = body.customLanguage || 'Other';
       } else {
-        const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === body.language_code);
-        updates.language = langObj ? langObj.name : 'Unknown';
+        const allLangs = await languageRepo.findAll();
+        const langObj =
+          allLangs.find((l) => l.code === body.language_code) ||
+          SUPPORTED_LANGUAGES.find((l) => l.code === body.language_code);
+        updates.language = langObj ? langObj.name : body.language_code;
       }
     }
 
@@ -101,6 +104,6 @@ export async function DELETE(req, { params }) {
     return NextResponse.json({ success: true, message: 'Media file and storage deleted successfully' });
   } catch (error) {
     console.error('Delete error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to delete media file', stack: error.stack }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to delete media file' }, { status: 500 });
   }
 }

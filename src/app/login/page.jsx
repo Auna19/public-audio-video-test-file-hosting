@@ -42,16 +42,30 @@ export default function LoginPage() {
         return;
       }
 
+      // Resolve safe redirect target if redirected from an admin route
+      let redirectTarget = '/admin';
+      if (typeof window !== 'undefined') {
+        const nextParam = new URLSearchParams(window.location.search).get('next');
+        if (nextParam && nextParam.startsWith('/admin')) {
+          redirectTarget = nextParam;
+        }
+      }
+
+      const displayName =
+        typeof data.user === 'string'
+          ? data.user
+          : data.user?.username || username;
+
       // Show high-priority login success modal
       setModalConfig({
         isOpen: true,
         type: 'auth',
         title: 'Authentication Successful! 🎉',
-        message: `Welcome back, ${data.user || username}! Your administrator session has been verified and signed.`,
+        message: `Welcome back, ${displayName}! Your administrator session has been verified and signed.`,
         primaryAction: {
           label: 'Go to Dashboard',
           onClick: () => {
-            router.push('/admin');
+            router.push(redirectTarget);
             router.refresh();
           },
         },
@@ -59,7 +73,7 @@ export default function LoginPage() {
       });
 
       setTimeout(() => {
-        router.push('/admin');
+        router.push(redirectTarget);
         router.refresh();
       }, 1500);
     } catch (err) {

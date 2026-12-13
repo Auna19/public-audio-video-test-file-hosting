@@ -12,6 +12,18 @@ export default function EditModal({ isOpen, file, onSave, onClose }) {
   const [tags, setTags] = useState('');
   const [isPublic, setIsPublic] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [languages, setLanguages] = useState(SUPPORTED_LANGUAGES);
+
+  useEffect(() => {
+    fetch('/api/languages')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.languages) && data.languages.length > 0) {
+          setLanguages(data.languages);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (file) {
@@ -23,6 +35,15 @@ export default function EditModal({ isOpen, file, onSave, onClose }) {
       setIsPublic(file.is_public === 1);
     }
   }, [file]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen || !file) return null;
 
@@ -45,13 +66,26 @@ export default function EditModal({ isOpen, file, onSave, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="relative w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-800 animate-in zoom-in-95 duration-150">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-modal-title"
+        className="relative w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-800 animate-in zoom-in-95 duration-150"
+      >
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white">Edit Media Details</h3>
+          <h3 id="edit-modal-title" className="text-lg font-bold text-slate-900 dark:text-white">
+            Edit Media Details
+          </h3>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close edit modal"
             className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
           >
             <X className="h-5 w-5" />
@@ -82,7 +116,7 @@ export default function EditModal({ isOpen, file, onSave, onClose }) {
                 onChange={(e) => setLanguageCode(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
-                {SUPPORTED_LANGUAGES.map((lang) => (
+                {languages.map((lang) => (
                   <option key={lang.code} value={lang.code}>
                     {lang.name}
                   </option>

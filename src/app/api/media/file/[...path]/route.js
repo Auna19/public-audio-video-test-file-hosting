@@ -56,7 +56,12 @@ async function handleMediaRequest(req, pathSegments, isHeadOnly) {
     if (!hasLocalFile) {
       const supabaseUrl = storageEngine.getSupabasePublicUrl(storagePath);
       if (supabaseUrl) {
-        return NextResponse.redirect(supabaseUrl, { status: 307 });
+        const redirectTarget = isDownload
+          ? `${supabaseUrl}${supabaseUrl.includes('?') ? '&' : '?'}download=${encodeURIComponent(
+              record?.original_file_name || path.basename(storagePath)
+            )}`
+          : supabaseUrl;
+        return NextResponse.redirect(redirectTarget, { status: 307 });
       }
       return new NextResponse('Media file not found', { status: 404 });
     }
@@ -163,6 +168,6 @@ async function handleMediaRequest(req, pathSegments, isHeadOnly) {
     });
   } catch (error) {
     console.error('File stream error:', error);
-    return new NextResponse(`Internal server error: ${error.message}`, { status: 500 });
+    return new NextResponse('Internal server error', { status: 500 });
   }
 }

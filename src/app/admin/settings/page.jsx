@@ -17,10 +17,10 @@ import {
   KeyRound,
   RefreshCw,
 } from 'lucide-react';
-import Toast from '@/components/Toast';
+import ToastContainer from '@/components/Toast.jsx';
 
 export default function AdminSettingsPage() {
-  const [toast, setToast] = useState(null);
+  const [toasts, setToasts] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [origin, setOrigin] = useState('');
@@ -47,25 +47,26 @@ export default function AdminSettingsPage() {
     }
   };
 
+  const addToast = (message, type = 'success') => {
+    const id = Math.random().toString(36).substring(2, 9);
+    setToasts((prev) => [...prev, { id, type, message }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3000);
+  };
+
+  const removeToast = (id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
+
   const copyToClipboard = (text, label) => {
     navigator.clipboard.writeText(text);
-    setToast({
-      title: 'Copied!',
-      message: `${label} copied to clipboard.`,
-      type: 'success',
-    });
+    addToast(`${label} copied to clipboard.`, 'success');
   };
 
   return (
-    <div className="space-y-6">
-      {toast && (
-        <Toast
-          title={toast.title}
-          message={toast.message}
-          type={toast.type}
-          onClose={() => setToast(null)}
-        />
-      )}
+    <div className="max-w-7xl w-full mx-auto p-6 sm:p-8 space-y-6">
+      <ToastContainer toasts={toasts} onDismiss={removeToast} />
 
       {/* Header */}
       <div>

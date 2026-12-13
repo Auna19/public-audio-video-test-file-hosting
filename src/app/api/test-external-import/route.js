@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
 import { SUPPORTED_EXTENSIONS } from '@/lib/constants.js';
+import { validateSafeExternalUrl } from '@/lib/ssrf.js';
+import { getPublicBaseUrl } from '@/lib/storage.js';
+
+const FETCH_TIMEOUT_MS = 8000;
 
 export async function POST(req) {
   try {
@@ -9,12 +13,20 @@ export async function POST(req) {
       return NextResponse.json({ success: false, error: 'URL is required' }, { status: 400 });
     }
 
-    let parsedUrl;
-    try {
-      parsedUrl = new URL(url);
-    } catch {
-      return NextResponse.json({ success: false, error: 'Invalid URL format' }, { status: 400 });
+    const allowOrigin = getPublicBaseUrl(req);
+    const safety = await validateSafeExternalUrl(url, { allowOrigin });
+    if (!safety.safe) {
+      return NextResponse.json(
+        {
+          success: false,
+          step: 'url_security_check',
+          error: safety.error,
+        },
+        { status: 400 }
+      );
     }
+
+    const parsedUrl = safety.parsed;
 
     // Step 1: Validate file extension
     const pathname = parsedUrl.pathname;
@@ -25,7 +37,7 @@ export async function POST(req) {
       return NextResponse.json({
         success: false,
         step: 'extension_validation',
-        error: `Extension validation failed: "${ext || 'none'}" is not a supported audio or video format. Supported: ${SUPPORTED_EXTENSIONS.join(', ')}`,
+        error: `Extension validation failed: "${ext || 'none'}" is not a supported format. Supported: ${SUPPORTED_EXTENSIONS.join(', ')}`,
       });
     }
 
@@ -33,8 +45,10 @@ export async function POST(req) {
     const startTime = Date.now();
     let headRes;
     try {
-      headRes = await fetch(url, {
+      headRes = await fetch(parsedUrl.toString(), {
         method: 'HEAD',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         headers: {
           'User-Agent': 'ExternalTranscriptionEngine/1.0 (Speech-to-Text Importer)',
         },
@@ -43,7 +57,41 @@ export async function POST(req) {
       return NextResponse.json({
         success: false,
         step: 'network_fetch',
-        error: `Could not connect to URL: ${err?.message || 'Connection failed'}`,
+        error: `Could not connect to URL: ${err?.name === 'TimeoutError' ? 'Request timed out' : 'Connection failed'}`,
+      });
+    }
+
+    // Safely validate a single redirect hop (e.g. /api/media/file -> Supabase CDN)
+    let targetUrl = parsedUrl.toString();
+    if (headRes.status >= 300 && headRes.status < 400) {
+      const location = headRes.headers.get('location');
+      if (!location) {
+        return NextResponse.json({
+          success: false,
+          step: 'http_status_check',
+          error: `Server returned redirect HTTP ${headRes.status} without a Location header.`,
+        });
+      }
+      const resolvedRedirect = new URL(location, parsedUrl).toString();
+      const redirectSafety = await validateSafeExternalUrl(resolvedRedirect, { allowOrigin });
+      if (!redirectSafety.safe) {
+        return NextResponse.json(
+          {
+            success: false,
+            step: 'url_security_check',
+            error: `Blocked unsafe redirect target: ${redirectSafety.error}`,
+          },
+          { status: 400 }
+        );
+      }
+      targetUrl = resolvedRedirect;
+      headRes = await fetch(targetUrl, {
+        method: 'HEAD',
+        redirect: 'error',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        headers: {
+          'User-Agent': 'ExternalTranscriptionEngine/1.0 (Speech-to-Text Importer)',
+        },
       });
     }
 
@@ -56,8 +104,10 @@ export async function POST(req) {
     }
 
     // Step 3: Fetch initial bytes to verify media stream and content-type
-    const getRes = await fetch(url, {
+    const getRes = await fetch(targetUrl, {
       method: 'GET',
+      redirect: 'error',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
         'User-Agent': 'ExternalTranscriptionEngine/1.0 (Speech-to-Text Importer)',
         Range: 'bytes=0-1024',
@@ -103,7 +153,7 @@ export async function POST(req) {
   } catch (error) {
     console.error('Import tester error:', error);
     return NextResponse.json(
-      { success: false, error: error?.message || 'External import test failed' },
+      { success: false, error: 'External import test failed' },
       { status: 500 }
     );
   }

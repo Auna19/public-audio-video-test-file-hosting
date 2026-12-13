@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { mediaRepo, auditRepo } from '@/lib/db.js';
+import { mediaRepo, auditRepo, languageRepo } from '@/lib/db.js';
 import { storageEngine, getPublicBaseUrl } from '@/lib/storage.js';
 import { validateMediaFile } from '@/lib/validator.js';
 import { getAuthenticatedAdmin } from '@/lib/auth.js';
@@ -16,6 +16,9 @@ export async function GET(req) {
     const mediaType = searchParams.get('mediaType') || 'all';
     const search = searchParams.get('search') || '';
     const sort = searchParams.get('sort') || 'newest';
+
+    const pageParam = parseInt(searchParams.get('page') || '', 10);
+    const limitParam = parseInt(searchParams.get('limit') || '', 10);
 
     const admin = await getAuthenticatedAdmin();
     const onlyPublic = !admin || searchParams.get('scope') === 'public';
@@ -34,6 +37,26 @@ export async function GET(req) {
       public_url: `${baseUrl}/api/media/file/${f.storage_path}`,
     }));
 
+    if (Number.isFinite(limitParam) && limitParam > 0) {
+      const limit = Math.min(limitParam, 100);
+      const page = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
+      const total = normalizedFiles.length;
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const start = (page - 1) * limit;
+      const paged = normalizedFiles.slice(start, start + limit);
+
+      return NextResponse.json({
+        files: paged,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages,
+          hasMore: page < totalPages,
+        },
+      });
+    }
+
     return NextResponse.json({ files: normalizedFiles });
   } catch (error) {
     console.error('Failed to fetch media files:', error);
@@ -49,6 +72,90 @@ export async function POST(req) {
         { error: 'Unauthorized: Administrator access required to upload files.' },
         { status: 401 }
       );
+    }
+
+    const contentType = req.headers.get('content-type') || '';
+
+    // Handle direct-to-Supabase signed upload metadata registration (bypasses 4.5 MB Vercel limit)
+    if (contentType.includes('application/json')) {
+      const body = await req.json();
+      const {
+        storagePath,
+        originalFileName,
+        fileSize,
+        title = '',
+        language = 'ha',
+        customLanguage = '',
+        description = '',
+        tags = '',
+      } = body || {};
+
+      if (!storagePath || !originalFileName || !fileSize) {
+        return NextResponse.json(
+          { error: 'storagePath, originalFileName, and fileSize are required.' },
+          { status: 400 }
+        );
+      }
+
+      const validation = validateMediaFile(originalFileName, Number(fileSize), null);
+      if (!validation.valid) {
+        return NextResponse.json({ error: validation.error }, { status: 400 });
+      }
+
+      let languageName = 'Other';
+      if (language === 'other') {
+        languageName = String(customLanguage).trim() || 'Other';
+      } else {
+        const allLangs = await languageRepo.findAll();
+        const match =
+          allLangs.find((l) => l.code === language) ||
+          SUPPORTED_LANGUAGES.find((l) => l.code === language);
+        languageName = match ? match.name : language;
+      }
+
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      const baseUrl = getPublicBaseUrl(req);
+      const finalTitle =
+        typeof title === 'string' && title.trim()
+          ? title.trim()
+          : originalFileName.replace(/\.[^/.]+$/, '');
+
+      const record = {
+        id,
+        title: finalTitle,
+        original_file_name: originalFileName,
+        storage_path: storagePath,
+        public_url: `${baseUrl}/api/media/file/${storagePath}`,
+        language: languageName,
+        language_code: language,
+        media_type: validation.mediaType,
+        file_extension: validation.fileExtension,
+        mime_type: validation.mimeType,
+        file_size: Number(fileSize),
+        description: typeof description === 'string' && description.trim() ? description.trim() : null,
+        tags: typeof tags === 'string' && tags.trim() ? tags.trim() : null,
+        text_content: null,
+        upload_status: 'completed',
+        is_public: 1,
+        download_count: 0,
+        created_at: now,
+        updated_at: now,
+        uploaded_by: admin.user,
+      };
+
+      const created = await mediaRepo.create(record);
+      await auditRepo.log('UPLOAD_MEDIA', id, {
+        title: finalTitle,
+        storagePath,
+        mode: 'direct_signed_upload',
+      });
+
+      return NextResponse.json({
+        success: true,
+        file: created,
+        message: 'Media uploaded directly and registered successfully.',
+      });
     }
 
     const formData = await req.formData();
@@ -86,8 +193,11 @@ export async function POST(req) {
     if (languageCode === 'other') {
       languageName = customLanguage.trim() || 'Other';
     } else {
-      const match = SUPPORTED_LANGUAGES.find((l) => l.code === languageCode);
-      languageName = match ? match.name : 'Unknown';
+      const allLangs = await languageRepo.findAll();
+      const match =
+        allLangs.find((l) => l.code === languageCode) ||
+        SUPPORTED_LANGUAGES.find((l) => l.code === languageCode);
+      languageName = match ? match.name : languageCode;
     }
 
     const validation = validateMediaFile(fileName, fileSize, buffer);

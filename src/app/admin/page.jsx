@@ -36,7 +36,19 @@ export default function AdminDashboardPage() {
   const [selectedLang, setSelectedLang] = useState('all');
   const [selectedType, setSelectedType] = useState('all');
   const [viewMode, setViewMode] = useState('table');
+  const [languages, setLanguages] = useState(SUPPORTED_LANGUAGES);
   const [toasts, setToasts] = useState([]);
+
+  useEffect(() => {
+    fetch('/api/languages')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.languages) && data.languages.length > 0) {
+          setLanguages(data.languages);
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [notification, setNotification] = useState({ isOpen: false });
 
   // Modals state
@@ -369,7 +381,7 @@ export default function AdminDashboardPage() {
                 className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 <option value="all">All Languages</option>
-                {SUPPORTED_LANGUAGES.map((l) => (
+                {languages.map((l) => (
                   <option key={l.code} value={l.code}>
                     {l.name}
                   </option>

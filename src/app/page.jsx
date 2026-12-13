@@ -22,7 +22,11 @@ import { SUPPORTED_LANGUAGES, SUPPORTED_EXTENSIONS } from '@/lib/constants.js';
 export default function PublicLibraryPage() {
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, hasMore: false });
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedLang, setSelectedLang] = useState('all');
   const [selectedType, setSelectedType] = useState('all');
   const [selectedExt, setSelectedExt] = useState('all');
@@ -47,27 +51,11 @@ export default function PublicLibraryPage() {
   }, []);
 
   const handleCopyLink = (url, file) => {
-    addToast('Direct file URL copied successfully!', 'success');
-    setNotification({
-      isOpen: true,
-      type: 'copy',
-      title: 'Direct Link Copied! 📋',
-      message: `The direct streaming link for "${file?.title || 'media file'}" has been copied to your clipboard.`,
-      copyUrl: url,
-      autoCloseMs: 4000,
-    });
+    addToast(`Direct URL for "${file?.title || 'media file'}" copied to clipboard!`, 'success');
   };
 
   const handleCopyText = (text, file) => {
-    addToast('Extracted text copied to clipboard!', 'success');
-    setNotification({
-      isOpen: true,
-      type: 'copy',
-      title: 'Text Copied to Clipboard! 📋',
-      message: `Extracted text from "${file?.title || 'document'}" has been copied to your clipboard.`,
-      copyUrl: text,
-      autoCloseMs: 4000,
-    });
+    addToast(`Extracted text from "${file?.title || 'document'}" copied to clipboard!`, 'success');
   };
 
   const addToast = (message, type = 'success') => {
@@ -82,39 +70,51 @@ export default function PublicLibraryPage() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const loadFiles = async () => {
+  const loadFiles = async (searchValue = debouncedSearch, targetPage = 1, append = false) => {
     try {
-      setLoading(true);
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+      }
       const params = new URLSearchParams({
         scope: 'public',
         language: selectedLang,
         mediaType: selectedType,
-        search,
+        search: searchValue,
         sort: sortBy,
+        page: String(targetPage),
+        limit: '24',
       });
       const res = await fetch(`/api/media?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        setFiles(data.files || []);
+        const incoming = data.files || [];
+        setFiles((prev) => (append ? [...prev, ...incoming] : incoming));
+        setPage(targetPage);
+        setPagination(
+          data.pagination || { total: incoming.length, hasMore: false }
+        );
       }
     } catch (err) {
       console.error('Error fetching public files:', err);
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   };
 
-  useEffect(() => {
-    loadFiles();
-  }, [selectedLang, selectedType, sortBy]);
-
-  // Debounced search
+  // Debounced search value
   useEffect(() => {
     const timer = setTimeout(() => {
-      loadFiles();
+      setDebouncedSearch(search);
     }, 300);
     return () => clearTimeout(timer);
   }, [search]);
+
+  useEffect(() => {
+    loadFiles(debouncedSearch, 1, false);
+  }, [selectedLang, selectedType, sortBy, debouncedSearch]);
 
   // Filter by extension locally if selected
   const filteredFiles = useMemo(() => {
@@ -344,6 +344,22 @@ export default function PublicLibraryPage() {
                 </div>
               </section>
             ))}
+
+            {pagination.hasMore && (
+              <div className="flex flex-col items-center gap-2 pt-4">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => loadFiles(debouncedSearch, page + 1, true)}
+                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
+                >
+                  {loadingMore ? 'Loading more files...' : 'Load More Media'}
+                </button>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Showing {files.length} of {pagination.total} files
+                </span>
+              </div>
+            )}
           </div>
         )}
       </main>
